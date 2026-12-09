@@ -26,6 +26,15 @@ namespace MagicTouch.Recognition
         public static bool TryClassifyLine(IReadOnlyList<Point> points, out GestureSymbol symbol, float maxTiltDegrees = 28f)
         {
             symbol = GestureSymbol.None;
+            if (!TryFitLine(points, out float tilt)) return false;
+            if (tilt <= maxTiltDegrees) symbol = GestureSymbol.HorizontalLine;
+            else if (tilt >= 90f - maxTiltDegrees) symbol = GestureSymbol.VerticalLine;
+            return symbol != GestureSymbol.None;
+        }
+
+        private static bool TryFitLine(IReadOnlyList<Point> points, out float tilt)
+        {
+            tilt = 0f;
             if (points == null || points.Count < 3) return false;
             int stroke = points[0].StrokeID;
             float meanX = 0f, meanY = 0f;
@@ -61,10 +70,22 @@ namespace MagicTouch.Recognition
             if (extent < 1f) return false;
             // A line hugs its axis: no point strays more than 15% of the length, and the typical stray is under 7%.
             if (maxOff > extent * 0.15f || Mathf.Sqrt(sumOff / points.Count) > extent * 0.07f) return false;
-            float tilt = Mathf.Abs(Mathf.Atan2(Mathf.Abs(axis.y), Mathf.Abs(axis.x)) * Mathf.Rad2Deg); // 0 = horizontal, 90 = vertical
-            if (tilt <= maxTiltDegrees) symbol = GestureSymbol.HorizontalLine;
-            else if (tilt >= 90f - maxTiltDegrees) symbol = GestureSymbol.VerticalLine;
-            return symbol != GestureSymbol.None;
+            tilt = Mathf.Atan2(Mathf.Abs(axis.y), Mathf.Abs(axis.x)) * Mathf.Rad2Deg;
+            return true;
+        }
+
+        /// <summary>Only unambiguous prefixes wait: a diagonal for X, or [ before E's middle arm.</summary>
+        public static GestureSymbol GetContinuationSymbol(IReadOnlyList<Point> points)
+        {
+            if (points == null || points.Count < 3 || GesturePreprocessor.CalculateBounds(points).Diagonal < 35f)
+                return GestureSymbol.None;
+            int stroke = points[0].StrokeID;
+            for (int i = 1; i < points.Count; i++)
+                if (points[i].StrokeID != stroke) return GestureSymbol.None;
+            if (TryFitLine(points, out float tilt) && tilt > 28f && tilt < 62f)
+                return GestureSymbol.X;
+            if (HasEArms(points, false) && !HasThreeArms(points)) return GestureSymbol.E;
+            return GestureSymbol.None;
         }
 
         public static bool CanCommit(IReadOnlyList<Point> points, PRecognitionResult result, PRecognitionResult geometry)
@@ -95,6 +116,7 @@ namespace MagicTouch.Recognition
 
         public static bool HasCross(IReadOnlyList<Point> points)
         {
+            if (points == null || points.Count < 4) return false;
             int split = 1;
             while (split < points.Count && points[split].StrokeID == points[0].StrokeID) split++;
             if (split < 2 || split >= points.Count - 1) return false;
@@ -118,8 +140,11 @@ namespace MagicTouch.Recognition
         }
 
         public static bool HasThreeArms(IReadOnlyList<Point> points)
+            => HasEArms(points, true);
+
+        private static bool HasEArms(IReadOnlyList<Point> points, bool requireMiddle)
         {
-            if (points == null || points.Count < 6) return false;
+            if (points == null || points.Count < 4) return false;
             float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
             foreach (Point p in points) { minX = System.Math.Min(minX,p.X); maxX = System.Math.Max(maxX,p.X); minY = System.Math.Min(minY,p.Y); maxY = System.Math.Max(maxY,p.Y); }
             float width = maxX-minX, height = maxY-minY;
@@ -157,6 +182,7 @@ namespace MagicTouch.Recognition
             if (missingSpine > 1) return false;
             for (int arm=0;arm<3;arm++)
             {
+                if (arm == 1 && !requireMiddle) continue;
                 int missing=0;
                 int end=arm==1 ? 9 : 13; // Middle arm may be shorter than top/bottom.
                 for (int x=3;x<=end;x++) if (!arms[arm,x]) missing++;
@@ -168,12 +194,14 @@ namespace MagicTouch.Recognition
         /// <summary>Mandatory validity gate, including timeout and fallback recognition.</summary>
         public static bool HasRequiredStructure(IReadOnlyList<Point> points, GestureSymbol symbol)
         {
+            if (symbol == GestureSymbol.X) return HasCross(points);
             if (symbol == GestureSymbol.O) return HasClosedLoop(points);
             return symbol != GestureSymbol.E || HasThreeArms(points);
         }
 
         public static string StructureRequirement(GestureSymbol symbol)
         {
+            if (symbol == GestureSymbol.X) return "X cần hai nét chéo giao nhau.";
             return symbol == GestureSymbol.O ? "O cần tạo thành vòng gần khép kín."
                 : "E cần đủ thân dọc và ba nét ngang.";
         }

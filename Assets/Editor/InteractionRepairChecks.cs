@@ -86,6 +86,8 @@ public static class InteractionRepairChecks
         try
         {
             var manager=root.AddComponent<DrawingManager>();
+            // Isolate the existing multi-stroke input checks from the new glyph-completion timing.
+            typeof(DrawingManager).GetField("_adaptiveCompletion",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(manager,false);
             Action<int,bool,float,bool> input=(hand,pinch,x,fresh)=>Call(manager,"UpdateHandGestureState",hand,pinch,new Vector2(x,20),Vector3.zero,fresh);
             input(0,true,10,true); input(0,true,10,false);
             Require(manager.GetLastGesturePoints().Length==0,"duplicate render frame starts stroke");

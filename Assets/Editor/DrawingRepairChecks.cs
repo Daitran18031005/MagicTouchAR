@@ -147,8 +147,9 @@ public static class DrawingRepairChecks
             var accepted=manager.GetLastGesturePoints(0);
             Require(accepted.Length==1 && accepted[0].X==20 && accepted[0].Y==30,"first noise sample contaminated start");
             Invoke(manager,"UpdateHandGestureState",0,false,Vector2.zero,Vector3.zero,true);
+            int beforeRecovery = manager.GetLastGesturePoints(0).Length;
             Invoke(manager,"UpdateHandGestureState",0,true,new Vector2(900,900),Vector3.zero,true);
-            Require(manager.GetLastGesturePoints(0).Length==1,"recovery spike appended");
+            Require(manager.GetLastGesturePoints(0).Length==beforeRecovery,"recovery spike appended");
             Require(manager.GetLastGesturePoints(1).Length==0,"player buffers contaminated");
             Debug.Log("[DrawingRepair] PASS: arc length, degenerate strokes, spline bounds, fast motion, fresh samples, start/recovery noise, player isolation.");
         }

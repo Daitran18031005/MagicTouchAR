@@ -13,7 +13,7 @@ namespace MagicTouch.Drawing
     /// Manages real-time drawing trails with multi-stroke support (e.g. 'X') and strict hysteresis logic:
     /// - multiStrokeDelay: Grace period in seconds while fingers are open before finalizing gesture.
     /// - Separate LineRenderers per stroke to prevent connecting lines between disjoint strokes.
-    /// - currentTimer decreases each frame fingers are open; inference triggers ONLY when currentTimer <= 0.
+    /// - Adaptive completion classifies each release; only unfinished X/E prefixes wait for another stroke.
     /// - Visual Feedback: Green lines only when the gesture defeats enemies; red otherwise.
     /// </summary>
     public class DrawingManager : MonoBehaviour
@@ -28,6 +28,12 @@ namespace MagicTouch.Drawing
         [FormerlySerializedAs("_multiStrokeTimeout")]
         [Tooltip("Time in seconds to wait with fingers open before finalizing gesture (allows drawing multi-stroke shapes like 'X').")]
         public float multiStrokeDelay = 0.8f;
+
+        [Tooltip("Finish on release immediately, except a diagonal (X) or [ (E) waiting for another stroke. E: draw [ then the middle arm. Disable to restore the previous completion timing.")]
+        [SerializeField] private bool _adaptiveCompletion = true;
+
+        [Tooltip("Seconds allowed between the two strokes of X/E when Adaptive Completion is enabled. Independent of the legacy Multi Stroke Delay.")]
+        [SerializeField, Min(0.2f)] private float _continuationDelay = 0.8f;
 
         [Tooltip("Live remaining time before the current gesture finalizes (Player 1).")]
         public float currentTimer = 0f;
@@ -175,6 +181,7 @@ namespace MagicTouch.Drawing
         private readonly int[] _lastTrackId = new int[2];
         private readonly PRecognitionResult[] _pendingResult = new PRecognitionResult[2];
         private readonly bool[] _hasPendingResult = new bool[2];
+        private readonly GestureSymbol[] _continuationSymbol = new GestureSymbol[2];
 
         // Anti-Flicker Coyote Time Buffer State (Task 1)
         private readonly float[] _pinchDropTimer = new float[2] { 0f, 0f };
@@ -453,6 +460,25 @@ namespace MagicTouch.Drawing
             var candidate = RecognizePoints(points);
             _pendingResult[handIndex] = candidate;
             _hasPendingResult[handIndex] = true;
+            if (_adaptiveCompletion)
+            {
+                GestureSymbol continuation = GestureCompletionPolicy.GetContinuationSymbol(points);
+                if (continuation != GestureSymbol.None)
+                {
+                    // A prefix must never score as another letter, even if the CNN is confident.
+                    _continuationSymbol[handIndex] = continuation;
+                    _pendingResult[handIndex] = PRecognitionResult.NoMatch;
+                    _currentTimer[handIndex] = Mathf.Max(0.20f, _continuationDelay);
+                }
+                else
+                {
+                    // Extra strokes must complete the retained X/E, not turn a malformed one into W/V/etc.
+                    if (_continuationSymbol[handIndex] != GestureSymbol.None && candidate.Symbol != _continuationSymbol[handIndex])
+                        _pendingResult[handIndex] = PRecognitionResult.NoMatch;
+                    CommitGesture(handIndex);
+                }
+                return;
+            }
             if (_pRecognizer == null) _pRecognizer = new PRecognizer(_recognitionThreshold, _distanceNormalizationFactor);
             var geometry = HasEnoughPoints(points) ? _pRecognizer.Recognize(points.ToArray()) : PRecognitionResult.NoMatch;
             if (GestureCompletionPolicy.CanCommit(points, candidate, geometry)) CommitGesture(handIndex);
@@ -462,6 +488,7 @@ namespace MagicTouch.Drawing
         private void CommitGesture(int handIndex)
         {
             _isGestureActive[handIndex] = false;
+            _continuationSymbol[handIndex] = GestureSymbol.None;
             _currentTimer[handIndex] = 0f;
             FinalizeAndRecognize(handIndex);
         }
@@ -476,6 +503,7 @@ namespace MagicTouch.Drawing
             _lastFinalizedPoints[handIndex].Clear();
             _isGestureActive[handIndex] = _wasPinching[handIndex] = _hasPendingResult[handIndex] = false;
             _currentStrokeId[handIndex] = 0;
+            _continuationSymbol[handIndex] = GestureSymbol.None;
             _currentTimer[handIndex] = 0f;
         }
 

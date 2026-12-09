@@ -21,6 +21,12 @@ namespace MagicTouch.Recognition
         private int _sampleLabel = 1;
         private string _saveStatus = "";
         private string _modelHash = "unavailable";
+        private bool _autoComplete;
+        private bool _autoCommitted;
+        private float _waitingUntil;
+        private GestureSymbol _continuation;
+        private PRecognitionResult _testResult = PRecognitionResult.NoMatch;
+        private string _autoStatus = "";
         private static readonly string[] SampleLabels = { "V", "^ (Caret)", "—", "|", "O", "Z", "W", "E", "X", "S", "Unknown" };
         private const float CanvasSize = 400;
         private const float BrushRadius = 1.3f;
@@ -52,10 +58,51 @@ namespace MagicTouch.Recognition
             if (_preview != null) Destroy(_preview);
         }
 
-        private void OnApplicationFocus(bool focused) { if (!focused) _drawing = false; }
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused) return;
+            _drawing = false;
+            _waitingUntil = 0;
+            _autoCommitted = _autoComplete && _points.Count > 0;
+            _autoStatus = "Mất focus: lần vẽ đã dừng, vẽ lại để thử tiếp.";
+        }
+
+        private void Update()
+        {
+            if (_autoComplete && !_drawing && _waitingUntil > 0 && Time.unscaledTime >= _waitingUntil)
+            {
+                _testResult = PRecognitionResult.NoMatch;
+                FinishAutomatic("Hết 0,8 giây: chưa hoàn thành " + _continuation);
+            }
+        }
+
+        private void FinishAutomatic(string status)
+        {
+            _waitingUntil = 0;
+            _continuation = GestureSymbol.None;
+            _autoCommitted = true;
+            _autoStatus = status + ". Vẽ tiếp để bắt đầu hình mới.";
+        }
+
+        private void CompleteAutomaticStroke()
+        {
+            Recognize();
+            GestureSymbol next = GestureCompletionPolicy.GetContinuationSymbol(_points);
+            if (next != GestureSymbol.None)
+            {
+                _continuation = next;
+                _waitingUntil = Time.unscaledTime + .8f;
+                _testResult = PRecognitionResult.NoMatch;
+                return;
+            }
+            if (_continuation != GestureSymbol.None && _testResult.Symbol != _continuation)
+                _testResult = PRecognitionResult.NoMatch;
+            FinishAutomatic(_testResult.IsMatch ? "Đã chốt " + _testResult.Symbol : "Không nhận ký tự hợp lệ");
+        }
 
         private void Invalidate()
         {
+            _testResult = PRecognitionResult.NoMatch;
             _probabilities = null;
             if (_preview != null) Destroy(_preview);
             _preview = null;
@@ -67,9 +114,23 @@ namespace MagicTouch.Recognition
             _scroll = GUI.BeginScrollView(new Rect(0, 0, Screen.width, Screen.height),
                 _scroll, new Rect(0, 0, 940, 850));
             GUI.Label(new Rect(20, 10, 900, 30), "MOBILE MAGIC CNN — SCENE TEST RIÊNG (không camera tracking / không gameplay)");
-            GUI.Label(new Rect(20, 42, 900, 45),
-                "Giữ chuột trái để vẽ. Nhả chuột chỉ kết thúc một nét, KHÔNG tự nhận diện.\n" +
-                "Vẽ E thiếu nét giữa → Nhận diện → thêm nét giữa → Nhận diện lại.");
+            GUI.Label(new Rect(20, 42, 420, 48), _autoComplete
+                ? "Giữ chuột trái để vẽ, nhả để tự chốt.\nE: [ rồi nét giữa. X: hai nét chéo."
+                : "Giữ chuột trái để vẽ, nhả để ngắt nét.\nBấm NHẬN DIỆN để kiểm tra thủ công.");
+            bool auto = GUI.Toggle(new Rect(450, 40, 470, 25), _autoComplete, "TỰ CHỐT: E vẽ [ rồi thêm nét giữa; X hai nét chéo");
+            if (auto != _autoComplete)
+            {
+                _autoComplete = auto;
+                _waitingUntil = 0;
+                _continuation = GestureSymbol.None;
+                _autoCommitted = false;
+                _autoStatus = "";
+                _drawing = false;
+            }
+            if (_autoComplete)
+                GUI.Label(new Rect(450, 65, 470, 28), _waitingUntil > 0
+                    ? $"Đang chờ thêm nét {_continuation}: {Mathf.Max(0, _waitingUntil - Time.unscaledTime):F2}s"
+                    : _autoStatus);
             var canvas = new Rect(20, 100, CanvasSize, CanvasSize);
             Color oldColor = GUI.color;
             GUI.color = Color.black;
@@ -81,15 +142,20 @@ namespace MagicTouch.Recognition
             {
                 _points.Clear();
                 _drawing = false;
+                _waitingUntil = 0;
+                _continuation = GestureSymbol.None;
+                _autoCommitted = false;
+                _autoStatus = "";
                 Invalidate();
             }
+            GUI.enabled = !_autoComplete;
             if (GUI.Button(new Rect(155, 515, 125, 36), "BỎ NÉT CUỐI") && _points.Count > 0)
             {
                 int id = _points[_points.Count - 1].StrokeID;
                 _points.RemoveAll(p => p.StrokeID == id);
                 Invalidate();
             }
-            GUI.enabled = _worker != null && _points.Count >= 3;
+            GUI.enabled = !_autoComplete && _worker != null && _points.Count >= 3;
             if (GUI.Button(new Rect(290, 515, 130, 36), "NHẬN DIỆN")) Recognize();
             GUI.enabled = true;
             GUI.Label(new Rect(450, 90, 450, 26), "Ảnh CNN nhận: 28×28 (phóng to)");
@@ -107,7 +173,7 @@ namespace MagicTouch.Recognition
             GUI.Label(new Rect(20, 565, 900, 75), _message);
             GUI.Label(new Rect(20, 645, 900, 50),
                 "Bộ lọc test mặc định: confidence ≥ 85%, margin ≥ 30%, đường chéo ≥ 35px.\n" +
-                "Không kiểm thử thời điểm chốt nét của DrawingManager. Không sửa cấu hình hay model của game.");
+                "TỰ CHỐT kiểm tra quy tắc chờ X/E; xanh = nhận đúng, không kiểm tra hạ quái hay tracking.");
             GUI.Label(new Rect(20, 705, 160, 25), "Nhãn đúng của hình:");
             _sampleLabel = GUI.SelectionGrid(new Rect(175, 700, 740, 30), _sampleLabel, SampleLabels, 11);
             GUI.enabled = _points.Count >= 3;
@@ -128,6 +194,8 @@ namespace MagicTouch.Recognition
 
         private void DrawStrokes(Rect canvas)
         {
+            Color previousColor = GUI.color;
+            if (_autoComplete && _autoCommitted) GUI.color = _testResult.IsMatch ? Color.green : Color.red;
             for (int i = 1; i < _points.Count; i++)
             {
                 Point a = _points[i - 1], b = _points[i];
@@ -139,6 +207,7 @@ namespace MagicTouch.Recognition
                 GUI.DrawTexture(new Rect(start.x, start.y - 1.5f, Vector2.Distance(start, end), 3), Texture2D.whiteTexture);
                 GUI.matrix = matrix;
             }
+            GUI.color = previousColor;
         }
 
         private void HandleMouse(Rect canvas)
@@ -146,6 +215,14 @@ namespace MagicTouch.Recognition
             Event e = Event.current;
             if (e.type == EventType.MouseDown && e.button == 0 && canvas.Contains(e.mousePosition))
             {
+                if (_autoComplete && _autoCommitted)
+                {
+                    _points.Clear();
+                    _autoCommitted = false;
+                    _continuation = GestureSymbol.None;
+                }
+                _waitingUntil = 0;
+                _autoStatus = "Đang vẽ; mở chuột để kiểm tra.";
                 _drawing = true;
                 _stroke++;
                 AddPoint(canvas, e.mousePosition);
@@ -154,13 +231,14 @@ namespace MagicTouch.Recognition
             else if (e.type == EventType.MouseDrag && _drawing)
             {
                 if (canvas.Contains(e.mousePosition)) AddPoint(canvas, e.mousePosition);
-                else _drawing = false;
+                else OnApplicationFocus(false);
                 e.Use();
             }
             else if (e.rawType == EventType.MouseUp && _drawing)
             {
                 if (canvas.Contains(e.mousePosition)) AddPoint(canvas, e.mousePosition);
                 _drawing = false;
+                if (_autoComplete) CompleteAutomaticStroke();
             }
         }
 
@@ -172,6 +250,7 @@ namespace MagicTouch.Recognition
 
         private void Recognize()
         {
+            _testResult = PRecognitionResult.NoMatch;
             try
             {
                 float[] pixels = GesturePreprocessor.RasterizeTo28x28(_points, BrushRadius);
@@ -200,17 +279,23 @@ namespace MagicTouch.Recognition
                 GestureSymbol symbol = SentisRecognizer.ClassToSymbol[best];
                 var bounds = GesturePreprocessor.CalculateBounds(_points);
                 string result;
+                bool accepted = false;
+                GestureSymbol acceptedSymbol = symbol;
                 if (bounds.Diagonal < 35) result = "Từ chối: nét quá nhỏ.";
-                else if (GestureCompletionPolicy.IsStraight(_points) && bounds.Height > bounds.Width * 3.5f)
-                    result = "VerticalLine (quy tắc hình học, bỏ qua CNN).";
-                else if (GestureCompletionPolicy.IsStraight(_points) && bounds.Width > bounds.Height * 3.5f)
-                    result = "HorizontalLine (quy tắc hình học, bỏ qua CNN).";
+                else if (GestureCompletionPolicy.TryClassifyLine(_points, out GestureSymbol line))
+                {
+                    accepted = true;
+                    acceptedSymbol = line;
+                    result = line + " (quy tắc hình học, bỏ qua CNN).";
+                }
                 else if (symbol == GestureSymbol.Unknown || symbol == GestureSymbol.None) result = "Từ chối: Unknown.";
                 else if (_probabilities[best] < .85f) result = "Từ chối: confidence thấp.";
                 else if (margin < .30f) result = "Từ chối: margin thấp.";
                 else if (!GestureCompletionPolicy.HasRequiredStructure(_points, symbol))
                     result = "Từ chối: " + GestureCompletionPolicy.StructureRequirement(symbol);
-                else result = "Chấp nhận " + symbol;
+                else { accepted = true; result = "Chấp nhận " + symbol; }
+                if (accepted)
+                    _testResult = new PRecognitionResult { IsMatch = true, Symbol = acceptedSymbol, Score = _probabilities[best] };
                 _message = $"CNN thô: {symbol} ({_probabilities[best]:P2}), margin: {margin:P2}\n" +
                     $"Sau bộ lọc test: {result}\nSố nét: {_points.Select(p => p.StrokeID).Distinct().Count()}";
             }
