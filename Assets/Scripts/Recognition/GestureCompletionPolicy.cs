@@ -84,7 +84,8 @@ namespace MagicTouch.Recognition
                 if (points[i].StrokeID != stroke) return GestureSymbol.None;
             if (TryFitLine(points, out float tilt) && tilt > 28f && tilt < 62f)
                 return GestureSymbol.X;
-            if (HasEArms(points, false) && !HasThreeArms(points)) return GestureSymbol.E;
+            // A slightly boxy O also has the left spine and top/bottom arms of [. A closed loop is not an E prefix.
+            if (HasEArms(points, false) && !HasThreeArms(points) && !HasClosedLoop(points)) return GestureSymbol.E;
             return GestureSymbol.None;
         }
 
@@ -97,9 +98,7 @@ namespace MagicTouch.Recognition
             {
                 case GestureSymbol.X: return HasCross(points);
                 case GestureSymbol.E: return HasThreeArms(points);
-                case GestureSymbol.O:
-                    return points[0].StrokeID == points[points.Count - 1].StrokeID &&
-                        Vector2.Distance(Pos(points[0]), Pos(points[points.Count - 1])) < bounds.Diagonal * 0.22f;
+                case GestureSymbol.O: return HasClosedLoop(points);
                 case GestureSymbol.V:
                 case GestureSymbol.Caret:
                 case GestureSymbol.W:
@@ -191,6 +190,19 @@ namespace MagicTouch.Recognition
             return true;
         }
 
+        /// <summary>Shared CNN thresholds for gameplay and the recognition test tools.</summary>
+        public static bool MeetsConfidenceThreshold(GestureSymbol symbol, float confidence, float margin,
+            float minConfidence = .85f, float minMargin = .30f)
+        {
+            // O still needs the loop gate; its imperfect air-drawn outline need not score like a clean training sample.
+            if (symbol == GestureSymbol.O)
+            {
+                minConfidence = Mathf.Min(minConfidence, .75f);
+                minMargin = Mathf.Min(minMargin, .20f);
+            }
+            return confidence >= minConfidence && margin >= minMargin;
+        }
+
         /// <summary>Mandatory validity gate, including timeout and fallback recognition.</summary>
         public static bool HasRequiredStructure(IReadOnlyList<Point> points, GestureSymbol symbol)
         {
@@ -226,8 +238,8 @@ namespace MagicTouch.Recognition
             }
             ends.Add(Pos(points[points.Count - 1]));
             if (length < bounds.Diagonal * 1.8f) return false;
-            // Connect actual stroke endpoints into one loop, allowing small pen-lift gaps.
-            float tolerance = bounds.Diagonal * .22f;
+            // Allow a visible gap or short release tail; the length/width gates still reject an open arch or caret.
+            float tolerance = bounds.Diagonal * .35f;
             var used = new bool[starts.Count];
             used[0] = true;
             Vector2 endpoint = ends[0];

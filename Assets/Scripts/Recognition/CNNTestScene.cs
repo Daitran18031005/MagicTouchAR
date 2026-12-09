@@ -172,7 +172,7 @@ namespace MagicTouch.Recognition
             }
             GUI.Label(new Rect(20, 565, 900, 75), _message);
             GUI.Label(new Rect(20, 645, 900, 50),
-                "Bộ lọc test mặc định: confidence ≥ 85%, margin ≥ 30%, đường chéo ≥ 35px.\n" +
+                "Bộ lọc: confidence ≥ 85%, margin ≥ 30%; riêng O ≥ 75%, margin ≥ 20%, vòng gần kín. Đường chéo ≥ 35px.\n" +
                 "TỰ CHỐT kiểm tra quy tắc chờ X/E; xanh = nhận đúng, không kiểm tra hạ quái hay tracking.");
             GUI.Label(new Rect(20, 705, 160, 25), "Nhãn đúng của hình:");
             _sampleLabel = GUI.SelectionGrid(new Rect(175, 700, 740, 30), _sampleLabel, SampleLabels, 11);
@@ -289,8 +289,8 @@ namespace MagicTouch.Recognition
                     result = line + " (quy tắc hình học, bỏ qua CNN).";
                 }
                 else if (symbol == GestureSymbol.Unknown || symbol == GestureSymbol.None) result = "Từ chối: Unknown.";
-                else if (_probabilities[best] < .85f) result = "Từ chối: confidence thấp.";
-                else if (margin < .30f) result = "Từ chối: margin thấp.";
+                else if (!GestureCompletionPolicy.MeetsConfidenceThreshold(symbol, _probabilities[best], margin))
+                    result = "Từ chối: confidence hoặc margin dưới ngưỡng.";
                 else if (!GestureCompletionPolicy.HasRequiredStructure(_points, symbol))
                     result = "Từ chối: " + GestureCompletionPolicy.StructureRequirement(symbol);
                 else { accepted = true; result = "Chấp nhận " + symbol; }

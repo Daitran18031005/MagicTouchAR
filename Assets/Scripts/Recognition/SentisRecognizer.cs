@@ -269,8 +269,8 @@ namespace MagicTouch.Recognition
             }
 
             // Step 3.8: Strict Anti-False-Positive Filter Gating
-            bool isValidMatch = (top1Prob >= minConfidence) &&
-                                (margin >= minMargin) &&
+            bool isValidMatch = GestureCompletionPolicy.MeetsConfidenceThreshold(
+                                    recognizedSymbol, top1Prob, margin, minConfidence, minMargin) &&
                                 GestureCompletionPolicy.HasRequiredStructure(points, recognizedSymbol) &&
                                 (recognizedSymbol != GestureSymbol.Unknown) &&
                                 (recognizedSymbol != GestureSymbol.None);

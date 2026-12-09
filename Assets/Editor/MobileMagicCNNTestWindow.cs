@@ -65,6 +65,7 @@ namespace MagicTouch.EditorTools
             EditorGUI.BeginChangeCheck();
             _confidence = EditorGUILayout.Slider("Min confidence", _confidence, 0, 1);
             _margin = EditorGUILayout.Slider("Min margin", _margin, 0, 1);
+            EditorGUILayout.LabelField("Riêng O: ngưỡng tối đa 75% confidence, 20% margin; vẫn cần vòng gần kín.", EditorStyles.wordWrappedLabel);
             _brushRadius = EditorGUILayout.Slider("Brush radius (28×28)", _brushRadius, .1f, 3);
             _minDiagonal = EditorGUILayout.Slider("Min diagonal (canvas pixels)", _minDiagonal, 0, 100);
             _aspect = EditorGUILayout.Slider("Line aspect threshold", _aspect, 1, 10);
@@ -199,8 +200,8 @@ namespace MagicTouch.EditorTools
                     verdict = "HorizontalLine — quy tắc hình học bỏ qua CNN.";
                 else if (symbol == GestureSymbol.Unknown || symbol == GestureSymbol.None)
                     verdict = "Từ chối: lớp Unknown/None.";
-                else if (_probabilities[best] < _confidence) verdict = "Từ chối: confidence dưới ngưỡng.";
-                else if (gap < _margin) verdict = "Từ chối: chênh lệch Top 1–2 dưới ngưỡng.";
+                else if (!GestureCompletionPolicy.MeetsConfidenceThreshold(symbol, _probabilities[best], gap, _confidence, _margin))
+                    verdict = "Từ chối: confidence hoặc chênh lệch Top 1–2 dưới ngưỡng.";
                 else if (!GestureCompletionPolicy.HasRequiredStructure(_points, symbol))
                     verdict = "Từ chối: " + GestureCompletionPolicy.StructureRequirement(symbol);
                 else verdict = "Chấp nhận: " + symbol;

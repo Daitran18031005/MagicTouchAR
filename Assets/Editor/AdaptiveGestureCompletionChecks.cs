@@ -38,9 +38,23 @@ namespace MagicTouch.EditorTools
             return result;
         }
 
+        private static List<Point> Oval(float sweep = 360f, float power = 1f)
+        {
+            var points = new List<Point>();
+            for (int i = 0; i <= 80; i++)
+            {
+                float angle = (90 + i * sweep / 80) * Mathf.Deg2Rad;
+                float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
+                points.Add(new Point(200 + 70 * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), power),
+                    200 + 90 * Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), power)));
+            }
+            return points;
+        }
+
         public static string Run()
         {
-            Require(!Application.isPlaying, "Run these checks in Edit Mode.");
+            Require(!Application.isPlaying || (MagicTouch.Gameplay.GameManager.Instance == null && DrawingManager.Instance == null),
+                "Use Edit Mode or the isolated CNN test scene.");
             var root = new GameObject("Adaptive completion checks") { hideFlags = HideFlags.HideAndDontSave };
             root.SetActive(false);
             var horizontal = Stroke(new Vector2(100, 180), new Vector2(280, 180));
@@ -53,6 +67,18 @@ namespace MagicTouch.EditorTools
             var x = Join(diagonal, otherDiagonal);
             var caret = Stroke(new Vector2(100, 100), new Vector2(190, 280), new Vector2(280, 100));
             var w = Stroke(new Vector2(100, 280), new Vector2(145, 100), new Vector2(190, 235), new Vector2(235, 100), new Vector2(280, 280));
+            var circle = Oval();
+            var boxyO = Oval(power: .75f);
+            var roughO = Oval(power: .5f);
+            var openO = Oval(305);
+            var tailedO = Oval();
+            var longTail = Oval();
+            for (int i = 1; i <= 20; i++)
+            {
+                var p = new Point(200 + i * 10, 290 + i);
+                if (i <= 8) tailedO.Add(p);
+                longTail.Add(p);
+            }
             SentisRecognizer recognizer = null;
             try
             {
@@ -97,6 +123,18 @@ namespace MagicTouch.EditorTools
                 Require(!GestureCompletionPolicy.HasRequiredStructure(diagonal, GestureSymbol.X), "Single diagonal accepted as X");
                 Require(GestureCompletionPolicy.HasRequiredStructure(e, GestureSymbol.E), "Complete E rejected");
                 Require(GestureCompletionPolicy.HasRequiredStructure(x, GestureSymbol.X), "Complete X rejected");
+                Require(GestureCompletionPolicy.HasClosedLoop(boxyO), "Regression fixture is not a closed O");
+                Require(GestureCompletionPolicy.GetContinuationSymbol(boxyO) == GestureSymbol.None,
+                    "Closed boxy O incorrectly waits for E's middle stroke");
+                Require(!GestureCompletionPolicy.HasClosedLoop(caret), "Open caret accepted as O");
+                Require(!GestureCompletionPolicy.HasClosedLoop(Oval(230)), "Incomplete arc accepted as O");
+                Require(!GestureCompletionPolicy.HasClosedLoop(bracket), "E prefix accepted as O");
+                Require(!GestureCompletionPolicy.HasClosedLoop(w), "W accepted as O");
+                Require(!GestureCompletionPolicy.HasClosedLoop(longTail), "Long tail accepted as O");
+                Require(GestureCompletionPolicy.MeetsConfidenceThreshold(GestureSymbol.O, .75f, .20f), "O thresholds not relaxed");
+                Require(!GestureCompletionPolicy.MeetsConfidenceThreshold(GestureSymbol.O, .74f, .20f), "O below threshold accepted");
+                Require(!GestureCompletionPolicy.MeetsConfidenceThreshold(GestureSymbol.O, .80f, .19f), "Ambiguous O accepted");
+                Require(!GestureCompletionPolicy.MeetsConfidenceThreshold(GestureSymbol.Caret, .80f, .50f), "Other classes also relaxed");
                 Require(GestureCompletionPolicy.GetContinuationSymbol(new List<Point> {
                     new Point(280,280), new Point(100,280), new Point(100,100), new Point(280,100)
                 }) == GestureSymbol.E, "Sparse E bracket rejected");
@@ -108,6 +146,15 @@ namespace MagicTouch.EditorTools
                 Fast("Vertical", vertical, GestureSymbol.VerticalLine);
                 Fast("Caret", caret, GestureSymbol.Caret);
                 Fast("W", w, GestureSymbol.W);
+                Fast("O", circle, GestureSymbol.O);
+                Fast("Boxy O", boxyO, GestureSymbol.O);
+                Fast("Rough O below old 85% threshold", roughO, GestureSymbol.O);
+                Fast("O with visible gap", openO, GestureSymbol.O);
+                Fast("O with short release tail", tailedO, GestureSymbol.O);
+                openO.Reverse();
+                Fast("Reverse O with gap", openO, GestureSymbol.O);
+                Require(!recognizer.Recognize(longTail).IsMatch, "Unknown long-tail sample became a match");
+                Require(!recognizer.Recognize(Oval(230)).IsMatch, "Incomplete arc became a match");
 
                 Load(0, diagonal); int count = completions; Release(0);
                 Require(completions == count && active[0] && Mathf.Abs(timers[0] - .8f) < .001f, "X prefix did not get 0.8 seconds");
@@ -136,8 +183,8 @@ namespace MagicTouch.EditorTools
                 drawing.multiStrokeDelay = .8f;
                 Load(0, horizontal); count = completions; Release(0);
                 Require(active[0] && completions == count && timers[0] > .7f, "Legacy timing toggle did not restore waiting");
-                CheckTestScene(root, horizontal, diagonal, bracket, x, e);
-                return "PASS: live CNN for -, |, ^, W, X, E; immediate release, X/E continuation, invalid-prefix expiry, per-hand timers, no mid-stroke commit, legacy timing toggle, and CNN test scene auto-completion.";
+                CheckTestScene(root, horizontal, diagonal, bracket, x, e, boxyO, roughO, openO, tailedO);
+                return "PASS: live CNN for -, |, ^, W, X, E and round/boxy/rough/open/short-tail O in gameplay and test scene; incomplete arc, E prefix, caret and long-tail rejection; O-only confidence thresholds; immediate release, X/E continuation, per-hand timers and legacy timing.";
             }
             finally
             {
@@ -147,7 +194,7 @@ namespace MagicTouch.EditorTools
         }
 
         private static void CheckTestScene(GameObject root, List<Point> line, List<Point> diagonal,
-            List<Point> bracket, List<Point> x, List<Point> e)
+            List<Point> bracket, List<Point> x, List<Point> e, params List<Point>[] loops)
         {
             var test = root.AddComponent<CNNTestScene>();
             var asset = AssetDatabase.LoadAssetAtPath<ModelAsset>("Assets/Models/magic_touch_model.onnx");
@@ -173,6 +220,13 @@ namespace MagicTouch.EditorTools
                 Draw(line, true);
                 Require((bool)Get(test, "_autoCommitted") && ((PRecognitionResult)Get(test, "_testResult")).IsMatch,
                     "Test scene line did not finish immediately");
+                foreach (var loop in loops)
+                {
+                    Draw(loop, true);
+                    Require((bool)Get(test, "_autoCommitted") && ((PRecognitionResult)Get(test, "_testResult")).IsMatch &&
+                        ((PRecognitionResult)Get(test, "_testResult")).Symbol == GestureSymbol.O,
+                        "Test scene rejected O or treated it as an unfinished E");
+                }
                 Draw(diagonal, true);
                 Require(!(bool)Get(test, "_autoCommitted") && (float)Get(test, "_waitingUntil") > Time.unscaledTime,
                     "Test scene did not wait for X");
