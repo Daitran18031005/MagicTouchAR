@@ -319,6 +319,7 @@ namespace MagicTouch.Gameplay
 
         private GestureSymbol PickRandomSymbol()
         {
+            if (MagicTouch.UI.EnemySymbolTestSettings.TryPickSymbol(out var testSymbol)) return testSymbol;
             if (_availableSymbols == null || _availableSymbols.Length == 0)
             {
                 return GestureSymbol.V;

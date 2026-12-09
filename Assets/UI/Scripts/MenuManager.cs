@@ -212,6 +212,8 @@ namespace MagicTouch.UI
             AutoWireAudioSources();
             HookGameManagerEvents();
 
+            if (GetComponent<EnemySymbolTestSettings>() == null) gameObject.AddComponent<EnemySymbolTestSettings>();
+
             // Initial State: Show Main Menu, hide all other panels
             ReturnToMainMenu();
         }
