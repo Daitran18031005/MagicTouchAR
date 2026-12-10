@@ -1,0 +1,135 @@
+{
+ "ppu": 106.6667,
+ "sheets": [
+  {
+   "file": "wizard_sheet.png",
+   "cell_w": 320,
+   "cell_h": 320,
+   "columns": 6,
+   "pivot_x": 0.5,
+   "pivot_y": 0.075,
+   "clips": [
+    {
+     "key": "idle",
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "frame_ms": [
+      320,
+      220,
+      260,
+      220
+     ],
+     "loop": true
+    },
+    {
+     "key": "channel",
+     "frames": [
+      4,
+      5,
+      6,
+      7
+     ],
+     "frame_ms": [
+      100,
+      100,
+      100,
+      100
+     ],
+     "loop": true
+    },
+    {
+     "key": "cast",
+     "frames": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+     ],
+     "frame_ms": [
+      30,
+      50,
+      100,
+      160,
+      110,
+      120
+     ],
+     "loop": false
+    },
+    {
+     "key": "walk",
+     "frames": [
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+     ],
+     "frame_ms": [
+      95,
+      95,
+      95,
+      95,
+      95,
+      95
+     ],
+     "loop": true
+    },
+    {
+     "key": "hurt",
+     "frames": [
+      20,
+      21,
+      22
+     ],
+     "frame_ms": [
+      140,
+      170,
+      260
+     ],
+     "loop": false
+    },
+    {
+     "key": "victory",
+     "frames": [
+      23,
+      24,
+      25
+     ],
+     "frame_ms": [
+      160,
+      260,
+      260
+     ],
+     "loop": true
+    },
+    {
+     "key": "cast_both",
+     "frames": [
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+     ],
+     "frame_ms": [
+      50,
+      90,
+      170,
+      110,
+      110,
+      110
+     ],
+     "loop": false
+    }
+   ]
+  }
+ ]
+}

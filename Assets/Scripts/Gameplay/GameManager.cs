@@ -104,7 +104,7 @@ namespace MagicTouch.Gameplay
             bool duel = IsVersus;
             if (versusHUD != null) versusHUD.SetActive(duel && (currentState == GameState.Playing || currentState == GameState.Paused));
             if (scoreText != null) scoreText.gameObject.SetActive(!duel);
-            if (livesText != null) livesText.gameObject.SetActive(!duel);
+            if (livesText != null) livesText.gameObject.SetActive(false); // the heart icons already show the lives
             if (comboText != null && duel) comboText.gameObject.SetActive(false);
             if (heartIcons != null) foreach (var heart in heartIcons) if (heart != null) heart.gameObject.SetActive(!duel);
             if (uiManager != null && uiManager.heartIcons != null)
@@ -447,6 +447,7 @@ namespace MagicTouch.Gameplay
                 playerWizardSprite.sprite = playerWizardSpriteAsset;
                 playerWizardSprite.sortingOrder = 5;
             }
+            MagicTouch.Juice.PlayerWizardAnimator.Attach(this, playerWizardSprite);
 
             if (backgroundSprite == null)
             {
