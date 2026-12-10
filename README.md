@@ -156,7 +156,27 @@ Chép `.env.example` thành `.env` ở thư mục gốc dự án (file này bị
 | `PYTHON_EXE` | Đường dẫn Python dùng cho tracker. Để trống thì dùng `.venv` |
 | `LANDMARK_UDP_PORT`, `VIDEO_UDP_PORT` | Cổng UDP (mặc định 9050 / 9051), áp dụng cho cả Unity và streamer |
 | `CAMERA_INDEX` | Webcam dùng (`--camera`), 0 = webcam đầu tiên |
+| `TRACKER_EXTERNAL` | `1`: tracker/preview chạy riêng và Unity chỉ nhận UDP; `0` hoặc để trống: Unity tự quản lý tracker |
+| `TRACKER_PREVIEW` | `1` và `TRACKER_EXTERNAL=0`: bấm Play trong Unity sẽ tự mở preview cùng tracker; `0`: tracker chạy ẩn |
 | `INPUT_MODE` | `ar` hoặc `mouse` khi chưa chọn qua menu Switch Input. Bản build luôn dùng AR |
+
+### Vừa chơi vừa quay camera ngoài game
+
+**Tự mở preview khi bấm Play (không cần chạy terminal):** đặt `TRACKER_EXTERNAL=0`, `TRACKER_PREVIEW=1` trong `.env`, rồi Play ở chế độ AR. Unity chỉ mở một tracker, truyền đúng session-id cho cả tracking và preview. Stop Play sẽ tắt tracker/preview do Unity quản lý. Không mở thêm tracker bằng tay ở chế độ này. Phím Q/Esc trong preview dừng tracker, nên giữ preview mở khi đang chơi.
+
+**Nếu muốn camera tiếp tục chạy sau khi Stop Unity**, dùng chế độ chạy riêng:
+
+1. Dừng Play. Trong `.env` ở thư mục gốc, đặt `TRACKER_EXTERNAL=1` và `INPUT_MODE=ar`.
+2. Mở PowerShell ở thư mục dự án và chạy:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\Tools\run_recording_tracker.ps1
+   ```
+   Thêm `-Check` nếu chỉ muốn kiểm tra Python và cấu hình, chưa mở camera. Script dùng `PYTHON_EXE` hoặc `.venv`, đọc các cổng và camera từ `.env`, không dùng Python trên PATH.
+3. Giữ cửa sổ **MediaPipe AR Hand Tracker**, rồi bấm Play trong Unity. Cửa sổ camera và Unity cùng dùng dữ liệu từ **một tracker**, không mở webcam hai lần. Unity không tạo session-id riêng khi ở chế độ này. Editor phải đang chọn AR; nếu đã chọn Mouse Simulation trong menu thì lựa chọn đó ưu tiên hơn `.env`.
+4. Có thể Stop/Play Unity mà không tắt tracker. Nhấn **Q/Esc** khi cửa sổ preview có focus hoặc **Ctrl+C** trong terminal để tắt tracker; lúc đó game sẽ mất tracking.
+5. Quay toàn màn hình khi đặt hai cửa sổ cạnh nhau, hoặc ghép hai nguồn Window Capture trong phần mềm quay. Nguồn camera là **cửa sổ preview**, không phải một nguồn Video Capture Device mở lại cùng webcam. Nên dùng Game View/Windowed để không bị che cửa sổ camera.
+
+Để trở lại tự khởi chạy: dừng Play và tracker riêng, đặt `TRACKER_EXTERNAL=0`, rồi Play lại. Chế độ này không sửa/lưu scene. Cờ đúng của streamer là `--preview --stream-video`, không có `--preview-stream`.
 
 ### Chạy tracker bằng tay (debug)
 

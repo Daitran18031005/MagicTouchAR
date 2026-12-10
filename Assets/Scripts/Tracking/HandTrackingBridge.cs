@@ -321,6 +321,12 @@ namespace MagicTouch.Tracking
                 return;
             }
             _launchAttempted = true;
+            // A manual preview owns the webcam and must keep working between Play sessions.
+            if (ProjectEnv.Get("TRACKER_EXTERNAL", "0") == "1")
+            {
+                Debug.Log("[HandTrackingBridge] TRACKER_EXTERNAL=1: nhận UDP từ tracker chạy riêng; không mở thêm webcam. Chạy Tools/run_recording_tracker.ps1 để hiện camera.");
+                return;
+            }
             if (IsPythonStreamerRunning) return;
 
             string projectRoot = ProjectEnv.ProjectRoot;
@@ -344,22 +350,24 @@ namespace MagicTouch.Tracking
             string modelArguments = _useFastPalmDetector && File.Exists(fastModel) ? $" --model \"{fastModel}\"" : "";
             string streamArguments = $" --port {_udpPort} --camera {ProjectEnv.GetInt("CAMERA_INDEX", 0)}";
             string sessionArguments = " --session-id " + TrackingStreamSession.Begin();
+            bool showPreview = ProjectEnv.Get("TRACKER_PREVIEW", "0") == "1";
+            string previewArguments = showPreview ? " --preview" : "";
 
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo
                 {
                     FileName = pythonPath,
-                    Arguments = $"-u \"{scriptPath}\"{streamArguments}{videoArguments}{modelArguments}{sessionArguments}",
+                    Arguments = $"-u \"{scriptPath}\"{streamArguments}{videoArguments}{modelArguments}{sessionArguments}{previewArguments}",
                     WorkingDirectory = projectRoot,
                     CreateNoWindow = true,
                     UseShellExecute = false,
-                    WindowStyle = ProcessWindowStyle.Hidden
+                    WindowStyle = showPreview ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden
                 };
 
                 _pythonProcess = Process.Start(psi);
                 _exitReported = false;
-                Debug.Log($"[HandTrackingBridge] Launched Python Streamer in Stealth Mode (PID: {_pythonProcess?.Id}) with {pythonPath}");
+                Debug.Log($"[HandTrackingBridge] Launched Python Streamer (preview: {showPreview}, PID: {_pythonProcess?.Id}) with {pythonPath}");
             }
             catch (Exception ex)
             {
