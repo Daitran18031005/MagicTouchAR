@@ -701,7 +701,14 @@ namespace MagicTouch.UI
 
         private void Update()
         {
-            if (!Input.GetKeyDown(KeyCode.Escape)) return;
+            bool backPressed = false;
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            backPressed = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            backPressed = Input.GetKeyDown(KeyCode.Escape);
+#endif
+            if (!backPressed) return;
             if (versusSetupPanel != null && versusSetupPanel.activeSelf) CloseVersusSetup();
             else if (settingsPanel != null && settingsPanel.activeSelf) CloseSettings();
             else if (creditsPanel != null && creditsPanel.activeSelf) CloseCredits();

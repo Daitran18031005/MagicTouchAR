@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
@@ -25,6 +25,14 @@ namespace MagicTouch.Tracking
         [Header("Debug Metrics")]
         [SerializeField] private bool _showDebugLabel = true;
 
+        private TextMeshProUGUI _mobileDiagnosticLabel;
+        private MagicTouch.Mobile.MobileHandTracker _mobileTracker;
+        private float _nextMobileDiagnosticUpdate;
+        private RectTransform _diagnosticPreviewRoot;
+        private RawImage _diagnosticCameraImage;
+        private readonly RectTransform[] _diagnosticPointRects = new RectTransform[6];
+        private static readonly int[] DiagnosticPointIndices = { 0, 3, 4, 7, 8, 9 };
+        private bool _diagnosticPreviewWanted = true;
         private Canvas _cursorCanvas;
         private RectTransform _canvasRect;
         private readonly RectTransform[] _cursorRects = new RectTransform[2];
@@ -34,6 +42,7 @@ namespace MagicTouch.Tracking
         private void Awake()
         {
             SetupCanvasAndCursors();
+            CreateMobileDiagnosticLabel();
         }
 
         private void SetupCanvasAndCursors()
@@ -111,8 +120,128 @@ namespace MagicTouch.Tracking
             }
         }
 
+        private void CreateMobileDiagnosticLabel()
+        {
+            if (!_showDebugLabel || !Debug.isDebugBuild || !MagicTouch.Mobile.MobileHandTracker.IsMobileRuntime) return;
+            // Separate from the cursor so a lost hand cannot hide the last loss reason.
+            var labelObject = new GameObject("MobileTrackingDiagnostics");
+            labelObject.transform.SetParent(_canvasRect, false);
+            var rect = labelObject.AddComponent<RectTransform>();
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            rect.anchoredPosition = new Vector2(24f, 80f);
+            rect.sizeDelta = new Vector2(1000f, 170f);
+            _mobileDiagnosticLabel = labelObject.AddComponent<TextMeshProUGUI>();
+            _mobileDiagnosticLabel.fontSize = 22f;
+            _mobileDiagnosticLabel.color = Color.white;
+            _mobileDiagnosticLabel.outlineColor = Color.black;
+            _mobileDiagnosticLabel.outlineWidth = .2f;
+            _mobileDiagnosticLabel.raycastTarget = true;
+            var toggle = labelObject.AddComponent<Button>();
+            toggle.targetGraphic = _mobileDiagnosticLabel;
+            toggle.transition = Selectable.Transition.None;
+            toggle.onClick.AddListener(() => _diagnosticPreviewWanted = !_diagnosticPreviewWanted);
+            CreateDiagnosticCameraPanel();
+        }
+
+        private void CreateDiagnosticCameraPanel()
+        {
+            var panel = new GameObject("TrackingCameraDebug");
+            panel.transform.SetParent(_canvasRect, false);
+            _diagnosticPreviewRoot = panel.AddComponent<RectTransform>();
+            _diagnosticPreviewRoot.anchorMin = _diagnosticPreviewRoot.anchorMax = _diagnosticPreviewRoot.pivot = new Vector2(0f, 1f);
+            _diagnosticPreviewRoot.anchoredPosition = new Vector2(16f, -220f);
+            _diagnosticPreviewRoot.sizeDelta = new Vector2(320f, 350f);
+            var background = panel.AddComponent<Image>();
+            background.color = new Color(0f, 0f, 0f, .75f);
+            background.raycastTarget = false;
+
+            var cameraObject = new GameObject("ProcessedCameraImage");
+            cameraObject.transform.SetParent(panel.transform, false);
+            _diagnosticCameraImage = cameraObject.AddComponent<RawImage>();
+            _diagnosticCameraImage.raycastTarget = false;
+            _diagnosticCameraImage.rectTransform.anchorMin = _diagnosticCameraImage.rectTransform.anchorMax = new Vector2(.5f, .5f);
+            _diagnosticCameraImage.rectTransform.pivot = new Vector2(.5f, .5f);
+            _diagnosticCameraImage.rectTransform.anchoredPosition = Vector2.zero;
+
+            for (int i = 0; i < DiagnosticPointIndices.Length; i++)
+            {
+                int joint = DiagnosticPointIndices[i];
+                var markerObject = new GameObject("ModelPoint" + joint);
+                markerObject.transform.SetParent(cameraObject.transform, false);
+                var marker = markerObject.AddComponent<Image>();
+                marker.raycastTarget = false;
+                marker.color = joint == 4 ? Color.yellow : joint == 8 ? Color.green : Color.white;
+                var rect = marker.rectTransform;
+                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
+                rect.sizeDelta = Vector2.one * (joint == 4 || joint == 8 ? 9f : 5f);
+                _diagnosticPointRects[i] = rect;
+            }
+
+            var captionObject = new GameObject("CameraLegend");
+            captionObject.transform.SetParent(panel.transform, false);
+            var caption = captionObject.AddComponent<TextMeshProUGUI>();
+            caption.text = "Camera model · Cái: vàng | Trỏ: xanh";
+            caption.fontSize = 18f;
+            caption.color = Color.white;
+            caption.raycastTarget = false;
+            caption.alignment = TextAlignmentOptions.Center;
+            var captionRect = caption.rectTransform;
+            captionRect.anchorMin = captionRect.anchorMax = captionRect.pivot = new Vector2(.5f, 1f);
+            captionRect.anchoredPosition = new Vector2(0f, -6f);
+            captionRect.sizeDelta = new Vector2(312f, 42f);
+            panel.SetActive(false);
+        }
+
+        private void OnDisable()
+        {
+            if (_mobileTracker != null) _mobileTracker.DiagnosticPreviewRequested = false;
+            if (_diagnosticPreviewRoot != null) _diagnosticPreviewRoot.gameObject.SetActive(false);
+        }
+
+        private void LateUpdate()
+        {
+            if (_diagnosticPreviewRoot == null || _mobileTracker == null) return;
+            _mobileTracker.DiagnosticPreviewRequested = _diagnosticPreviewWanted;
+            bool ready = _mobileTracker.TryGetDiagnosticPreview(out var texture, out var uv,
+                out float rotation, out var imageSize, out bool found, out var points);
+            bool show = _diagnosticPreviewWanted && ready;
+            if (_diagnosticPreviewRoot.gameObject.activeSelf != show) _diagnosticPreviewRoot.gameObject.SetActive(show);
+            if (!show) return;
+            // Refresh every frame so points always match the published image buffer.
+            _diagnosticCameraImage.texture = texture;
+            _diagnosticCameraImage.uvRect = uv;
+            var rect = _diagnosticCameraImage.rectTransform;
+            var size = imageSize * (280f / Mathf.Max(imageSize.x, imageSize.y));
+            rect.sizeDelta = size;
+            rect.localEulerAngles = new Vector3(0f, 0f, rotation);
+            for (int i = 0; i < DiagnosticPointIndices.Length; i++)
+            {
+                Vector2 point = points[DiagnosticPointIndices[i]];
+                bool visible = found && point.x >= 0f && point.x <= 1f && point.y >= 0f && point.y <= 1f;
+                var marker = _diagnosticPointRects[i];
+                if (marker.gameObject.activeSelf != visible) marker.gameObject.SetActive(visible);
+                if (visible) marker.anchoredPosition = DiagnosticPointToLocal(point, uv, size);
+            }
+        }
+
+        internal static Vector2 DiagnosticPointToLocal(Vector2 point, Rect uv, Vector2 size)
+        {
+            // Same UV inversion used by MobileHandTracker.TryGetPacketMapping.
+            return new Vector2(size.x * ((point.x - uv.x) / uv.width - .5f),
+                size.y * ((1f - point.y - uv.y) / uv.height - .5f));
+        }
+
+        private void UpdateMobileDiagnostics()
+        {
+            if (_mobileDiagnosticLabel == null || Time.unscaledTime < _nextMobileDiagnosticUpdate) return;
+            _nextMobileDiagnosticUpdate = Time.unscaledTime + .2f;
+            if (_mobileTracker == null) _mobileTracker = FindAnyObjectByType<MagicTouch.Mobile.MobileHandTracker>();
+            _mobileDiagnosticLabel.text = _mobileTracker != null ? _mobileTracker.GetDiagnosticText() : "Tracker starting...";
+        }
+
         private void Update()
         {
+            UpdateMobileDiagnostics();
             if (HandTrackingBridge.Instance == null) return;
 
             float threshold = HandTrackingBridge.Instance.pinchThreshold;
@@ -179,7 +308,11 @@ namespace MagicTouch.Tracking
                         if (hand.HasStreamPinch)
                         {
                             double age = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - hand.SourceTimestamp;
-                            _debugLabels[i].text = $"P{i + 1}: {(isPinching ? "PINCH" : "OPEN")}\nRatio: {hand.PinchRatio:F2} (0.18 / 0.25)\nRaw: {rawDist:F3} | Age: {age:F0}ms\nReleases: {hand.ReleaseCount}";
+                            float streamEnter = MagicTouch.Mobile.MobileHandTracker.IsMobileRuntime
+                                ? MagicTouch.Mobile.MobilePinchState.Enter : .18f;
+                            float streamExit = MagicTouch.Mobile.MobileHandTracker.IsMobileRuntime
+                                ? MagicTouch.Mobile.MobilePinchState.Exit : .25f;
+                            _debugLabels[i].text = $"P{i + 1}: {(isPinching ? "PINCH" : "OPEN")}\nRatio: {hand.PinchRatio:F2} ({streamEnter:F2} / {streamExit:F2})\nRaw: {rawDist:F3} | Age: {age:F0}ms\nReleases: {hand.ReleaseCount}";
                         }
                         else if (isPinching)
                         {

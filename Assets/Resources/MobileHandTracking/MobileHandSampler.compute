@@ -1,0 +1,38 @@
+#pragma kernel SampleHandImage
+
+StructuredBuffer<float> _Image;
+RWStructuredBuffer<float> _Output;
+int _Width;
+int _Height;
+int _Size;
+float4 _RowX;
+float4 _RowY;
+
+[numthreads(8, 8, 1)]
+void SampleHandImage(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_Size || id.y >= (uint)_Size) return;
+    float2 p = float2(dot(_RowX.xy, float2(id.xy)) + _RowX.z,
+                      dot(_RowY.xy, float2(id.xy)) + _RowY.z);
+    uint o = (id.y * _Size + id.x) * 3;
+    if (p.x < 0 || p.y < 0 || p.x > _Width || p.y > _Height)
+    {
+        _Output[o] = _Output[o + 1] = _Output[o + 2] = 0;
+        return;
+    }
+
+    float2 f = clamp(p - .5, float2(0, 0), float2(_Width - 1, _Height - 1));
+    uint2 a = uint2(f);
+    uint2 b = min(a + 1, uint2(_Width - 1, _Height - 1));
+    float2 t = f - float2(a);
+    uint i00 = (a.y * _Width + a.x) * 3;
+    uint i10 = (a.y * _Width + b.x) * 3;
+    uint i01 = (b.y * _Width + a.x) * 3;
+    uint i11 = (b.y * _Width + b.x) * 3;
+    for (uint c = 0; c < 3; c++)
+    {
+        float bottom = lerp(_Image[i00 + c], _Image[i10 + c], t.x);
+        float top = lerp(_Image[i01 + c], _Image[i11 + c], t.x);
+        _Output[o + c] = lerp(bottom, top, t.y);
+    }
+}

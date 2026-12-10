@@ -580,7 +580,8 @@ namespace MagicTouch.Tracking
         /// Feeds 21 normalized landmarks into the tracking system and computes strict pinch logic.
         /// </summary>
         public void ProcessHandLandmarks(int handIndex, Vector2[] landmarks, long timestamp = 0, int trackId = 0,
-            bool? streamPinch = null, int releaseCount = 0, float pinchRatio = 0f, bool streamPinchPending = false)
+            bool? streamPinch = null, int releaseCount = 0, float pinchRatio = 0f, bool streamPinchPending = false,
+            bool usePinchMidpoint = false)
         {
             if (handIndex < 0 || handIndex >= _hands.Length || landmarks == null || landmarks.Length < 21)
             {
@@ -611,8 +612,13 @@ namespace MagicTouch.Tracking
 
             // Map coordinates to Screen Space
             hand.RawIndexTipScreen = NormalizedToScreenSpace(indexNorm);
+            hand.ThumbTipScreen = NormalizedToScreenSpace(thumbNorm);
+            // Both observed tips describe the same contact during a mobile pinch.
+            Vector2 cursorTarget = usePinchMidpoint
+                ? (hand.RawIndexTipScreen + hand.ThumbTipScreen) * 0.5f
+                : hand.RawIndexTipScreen;
             float referenceScale = 1080f / Mathf.Max(1, Screen.height);
-            Vector2 tip = hand.RawIndexTipScreen * referenceScale;
+            Vector2 tip = cursorTarget * referenceScale;
             hand.RawWristScreen = NormalizedToScreenSpace(landmarks[LANDMARK_WRIST]);
             Vector2 wrist = hand.RawWristScreen * referenceScale;
             // Reject only a single implausible fingertip jump, never cap sustained motion.
@@ -636,7 +642,6 @@ namespace MagicTouch.Tracking
                         positionMinCutoff, positionBeta, positionDerivativeCutoff);
             hand.IndexTipScreen = position / referenceScale;
             hand.IndexTipWorld = ScreenToWorldSpace(hand.IndexTipScreen);
-            hand.ThumbTipScreen = NormalizedToScreenSpace(thumbNorm);
             hand.MiddleTipScreen = NormalizedToScreenSpace(landmarks[LANDMARK_MIDDLE_TIP]);
 
             // Task 2: Calculate Euclidean distance and apply Exponential Moving Average (EMA) smoothing
